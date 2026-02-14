@@ -1,0 +1,1354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI Image Detector</title>
+
+  <!-- Optional: ONNX Runtime (client-side ML). If you do not use a model, you can remove this line. -->
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/ort.min.js"></script>
+
+  <style>
+    :root{
+      --bg0:#070b10;
+      --bg1:#0b1220;
+      --grid2:rgba(148,163,184,.04);
+      --text:#e5e7eb;
+      --muted:#9aa4b2;
+      --border:rgba(148,163,184,.22);
+      --border2:rgba(148,163,184,.35);
+      --cyan:#22d3ee;
+      --shadow: 0 18px 55px rgba(0,0,0,.45);
+      --radius:18px;
+    }
+
+    *{ box-sizing:border-box; }
+    html,body{ height:100%; }
+    body{
+      margin:0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial;
+      color:var(--text);
+      background: radial-gradient(900px 520px at 50% 0%, rgba(34,211,238,.12), transparent 70%),
+                  radial-gradient(900px 650px at 50% 18%, rgba(59,130,246,.08), transparent 65%),
+                  linear-gradient(180deg, var(--bg0), var(--bg1));
+      overflow-x:hidden;
+    }
+
+    body::before{
+      content:"";
+      position:fixed;
+      inset:0;
+      background:
+        repeating-linear-gradient(0deg, var(--grid2) 0, var(--grid2) 1px, transparent 1px, transparent 36px),
+        repeating-linear-gradient(90deg, var(--grid2) 0, var(--grid2) 1px, transparent 1px, transparent 36px);
+      pointer-events:none;
+      z-index:0;
+    }
+    body::after{
+      content:"";
+      position:fixed;
+      inset:-2px;
+      background: radial-gradient(1200px 700px at 50% 30%, transparent 40%, rgba(0,0,0,.55) 100%);
+      pointer-events:none;
+      z-index:0;
+    }
+
+    .wrap{
+      position:relative;
+      z-index:1;
+      width:min(980px, 100%);
+      margin:0 auto;
+      padding:44px 18px 38px;
+    }
+
+    .hero{
+      text-align:center;
+      padding:12px 8px 10px;
+    }
+
+    h1{
+      margin:0;
+      font-weight:900;
+      letter-spacing:-.6px;
+      font-size:clamp(28px, 4vw, 44px);
+      line-height:1.12;
+    }
+    .accent{
+      color:var(--cyan);
+      text-shadow: 0 0 18px rgba(34,211,238,.18);
+    }
+
+    .sub{
+      margin:14px auto 0;
+      color:var(--muted);
+      max-width:760px;
+      line-height:1.6;
+      font-size:clamp(13px, 1.35vw, 15px);
+    }
+
+    .features{
+      margin:18px auto 0;
+      display:flex;
+      justify-content:center;
+      gap:18px;
+      flex-wrap:wrap;
+      color:rgba(226,232,240,.75);
+      font-size:13px;
+    }
+    .feat{
+      display:flex;
+      align-items:center;
+      gap:8px;
+      padding:6px 10px;
+      border-radius:999px;
+      background: rgba(2,6,23,.35);
+      border:1px solid rgba(148,163,184,.16);
+      backdrop-filter: blur(10px);
+    }
+    .feat svg{ width:16px; height:16px; color:var(--cyan); opacity:.95; }
+
+    .panel{
+      margin-top:26px;
+      background: rgba(2,6,23,.25);
+      border:1px solid rgba(148,163,184,.12);
+      border-radius: var(--radius);
+      padding:18px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(10px);
+    }
+
+    .dropzone{
+      border:2px dashed var(--border2);
+      border-radius: 20px;
+      padding:34px 22px;
+      min-height:220px;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      text-align:center;
+      background: rgba(2,6,23,.18);
+      position:relative;
+      transition: .15s ease;
+      cursor:pointer;
+      outline:none;
+    }
+    .dropzone:hover{
+      border-color: rgba(34,211,238,.45);
+      box-shadow: 0 0 0 3px rgba(34,211,238,.08) inset;
+    }
+    .dropzone.dragover{
+      border-color: rgba(34,211,238,.8);
+      box-shadow: 0 0 0 4px rgba(34,211,238,.12) inset;
+    }
+    .uploadIcon{
+      width:56px;
+      height:56px;
+      border-radius:999px;
+      display:grid;
+      place-items:center;
+      margin:0 auto 14px;
+      background: rgba(148,163,184,.10);
+      border:1px solid rgba(148,163,184,.18);
+    }
+    .uploadIcon svg{
+      width:24px;height:24px;
+      color:rgba(226,232,240,.72);
+    }
+    .dropTitle{
+      font-weight:800;
+      color:rgba(226,232,240,.92);
+      font-size:16px;
+      margin:0;
+    }
+    .dropHint{
+      margin:8px 0 0;
+      color:rgba(148,163,184,.85);
+      font-size:13px;
+    }
+
+    .actions{
+      display:flex;
+      justify-content:center;
+      gap:10px;
+      flex-wrap:wrap;
+      margin-top:14px;
+    }
+    button{
+      appearance:none;
+      border:1px solid rgba(148,163,184,.22);
+      background: rgba(2,6,23,.55);
+      color:rgba(226,232,240,.92);
+      padding:10px 14px;
+      border-radius: 12px;
+      font-weight:800;
+      cursor:pointer;
+      transition:.15s ease;
+      font-size:13px;
+    }
+    button.primary{
+      border-color: rgba(34,211,238,.35);
+      background: linear-gradient(180deg, rgba(34,211,238,.22), rgba(2,6,23,.55));
+    }
+    button:hover:not(:disabled){
+      transform: translateY(-1px);
+      border-color: rgba(34,211,238,.45);
+    }
+    button:disabled{ opacity:.55; cursor:not-allowed; transform:none; }
+
+    .fileRow{
+      margin-top:16px;
+      display:grid;
+      grid-template-columns: 160px 1fr;
+      gap:14px;
+      align-items:start;
+    }
+    @media (max-width: 560px){
+      .fileRow{ grid-template-columns: 1fr; }
+    }
+
+    .thumb{
+      width:160px; height:160px;
+      border-radius:16px;
+      border:1px solid rgba(148,163,184,.18);
+      background: rgba(2,6,23,.5);
+      overflow:hidden;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+    }
+    .thumb img{ width:100%; height:100%; object-fit:cover; display:none; }
+    .thumb .empty{
+      color:rgba(148,163,184,.7);
+      font-size:12px;
+    }
+
+    .meta{
+      color:rgba(148,163,184,.95);
+      font-size:13px;
+      line-height:1.55;
+    }
+    .meta strong{ color:rgba(226,232,240,.88); }
+    .muted{ color:rgba(148,163,184,.75); font-size:12px; margin-top:8px; }
+
+    .progressWrap{
+      margin-top:14px;
+      display:none;
+    }
+    .progressBar{
+      border:1px solid rgba(148,163,184,.18);
+      border-radius:999px;
+      background: rgba(2,6,23,.55);
+      overflow:hidden;
+    }
+    .progressFill{
+      height:10px;
+      width:0%;
+      background: linear-gradient(90deg, rgba(34,211,238,.95), rgba(34,197,94,.9));
+      transition: width .2s ease;
+    }
+    .status{
+      margin-top:8px;
+      color:rgba(148,163,184,.85);
+      font-size:12px;
+      text-align:center;
+    }
+
+    .results{
+      margin-top:18px;
+      display:none;
+    }
+    .resultCard{
+      margin-top:12px;
+      border:1px solid rgba(148,163,184,.16);
+      background: rgba(2,6,23,.40);
+      border-radius: 16px;
+      padding:14px;
+      backdrop-filter: blur(12px);
+    }
+
+    .badge{
+      display:inline-flex;
+      gap:8px;
+      align-items:center;
+      padding:7px 11px;
+      border-radius:999px;
+      font-weight:900;
+      font-size:12px;
+      letter-spacing:.2px;
+      border:1px solid rgba(148,163,184,.18);
+    }
+    .badge.ai{
+      background: rgba(239,68,68,.12);
+      border-color: rgba(239,68,68,.32);
+      color: rgba(254,202,202,.95);
+    }
+    .badge.real{
+      background: rgba(34,197,94,.10);
+      border-color: rgba(34,197,94,.28);
+      color: rgba(187,247,208,.95);
+    }
+    .badge.mid{
+      background: rgba(245,158,11,.10);
+      border-color: rgba(245,158,11,.28);
+      color: rgba(253,230,138,.98);
+    }
+
+    .scoreRow{
+      margin-top:10px;
+      display:flex;
+      align-items:flex-start;
+      justify-content:space-between;
+      gap:14px;
+      flex-wrap:wrap;
+    }
+
+    .bigNum{
+      font-size:36px;
+      font-weight:950;
+      letter-spacing:-.8px;
+      color:rgba(226,232,240,.95);
+      line-height:1.05;
+    }
+    .scoreLabel{ color:rgba(148,163,184,.85); font-size:12px; margin-top:4px; }
+
+    .meter{
+      flex:1;
+      min-width:240px;
+    }
+    .meterTrack{
+      margin-top:6px;
+      border-radius:999px;
+      border:1px solid rgba(148,163,184,.18);
+      background: rgba(2,6,23,.55);
+      overflow:hidden;
+    }
+    .meterFill{
+      height:12px;
+      width:0%;
+      transition: width .25s ease;
+    }
+
+    .splitRow{
+      margin-top:10px;
+      display:grid;
+      grid-template-columns: 1fr 1fr;
+      gap:12px;
+    }
+    @media (max-width: 560px){
+      .splitRow{ grid-template-columns: 1fr; }
+    }
+    .miniCard{
+      border:1px solid rgba(148,163,184,.16);
+      background: rgba(2,6,23,.35);
+      border-radius: 14px;
+      padding:12px;
+    }
+    .miniTop{
+      display:flex;
+      align-items:baseline;
+      justify-content:space-between;
+      gap:10px;
+    }
+    .miniName{
+      font-weight:900;
+      color:rgba(226,232,240,.9);
+      font-size:13px;
+    }
+    .miniPct{
+      font-weight:950;
+      font-size:22px;
+      color:rgba(226,232,240,.95);
+    }
+    .miniBar{
+      margin-top:8px;
+      height:10px;
+      border-radius:999px;
+      border:1px solid rgba(148,163,184,.18);
+      background: rgba(2,6,23,.55);
+      overflow:hidden;
+    }
+    .miniFill{
+      height:100%;
+      width:0%;
+      transition: width .25s ease;
+    }
+
+    .signals{
+      margin-top:12px;
+      border-top:1px solid rgba(148,163,184,.12);
+      padding-top:12px;
+    }
+    .signals h3{
+      margin:0;
+      font-size:13px;
+      color:rgba(226,232,240,.88);
+      letter-spacing:.2px;
+    }
+    ul{ margin:8px 0 0 18px; color:rgba(226,232,240,.86); }
+    li{ margin:6px 0; color:rgba(209,213,219,.95); }
+
+    details{
+      margin-top:12px;
+      border-top:1px solid rgba(148,163,184,.12);
+      padding-top:12px;
+    }
+    summary{
+      cursor:pointer;
+      color:rgba(226,232,240,.85);
+      font-weight:900;
+      font-size:13px;
+    }
+    .kv{
+      margin-top:10px;
+      display:grid;
+      grid-template-columns: 190px 1fr;
+      gap:8px 12px;
+      font-size:13px;
+      color:rgba(209,213,219,.96);
+    }
+    .kv div:nth-child(odd){ color:rgba(148,163,184,.90); }
+
+    .disclaimer{
+      margin-top:18px;
+      border-radius:16px;
+      padding:14px 14px 12px;
+      border:1px solid rgba(148,163,184,.16);
+      background: rgba(2,6,23,.38);
+      backdrop-filter: blur(12px);
+      display:flex;
+      gap:10px;
+      align-items:flex-start;
+      box-shadow: 0 12px 40px rgba(0,0,0,.25);
+    }
+    .discIcon{
+      width:18px; height:18px; margin-top:2px; color:rgba(148,163,184,.9);
+      flex:0 0 auto;
+    }
+    .discText{
+      font-size:12.5px;
+      line-height:1.55;
+      color:rgba(148,163,184,.95);
+    }
+    .discText b{ color:rgba(226,232,240,.9); }
+    .discText .strong{
+      color:rgba(226,232,240,.95);
+      font-weight:900;
+    }
+
+    input[type="file"]{ display:none; }
+  </style>
+</head>
+
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <h1>Is this image <span class="accent">AI-generated</span>?</h1>
+      <p class="sub">
+        Upload an image and get a local analysis. For best accuracy, plug in a trained ONNX model.
+        Heuristics are provided as fallback and can be inconclusive for screenshots, crops, or re-saved images.
+      </p>
+
+      <div class="features" aria-label="feature list">
+        <div class="feat">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 2a7 7 0 0 0-7 7v3a4 4 0 0 0 4 4h1v-2H9a2 2 0 0 1-2-2V9a5 5 0 0 1 10 0v3a2 2 0 0 1-2 2h-1v2h1a4 4 0 0 0 4-4V9a7 7 0 0 0-7-7Z" stroke="currentColor" stroke-width="1.8"></path>
+            <path d="M8.8 22h6.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
+          </svg>
+          <span>Private</span>
+        </div>
+        <div class="feat">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M7 7h10v10H7V7Z" stroke="currentColor" stroke-width="1.8"></path>
+            <path d="M9 3h6M9 21h6M3 9v6M21 9v6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
+          </svg>
+          <span>Client-side</span>
+        </div>
+        <div class="feat">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 8v5l3 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+            <path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" stroke="currentColor" stroke-width="1.8"></path>
+          </svg>
+          <span>Instant</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <label id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload image">
+        <input id="file" type="file" accept="image/jpeg,image/png,image/webp" />
+        <div>
+          <div class="uploadIcon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M12 15V4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
+              <path d="M8 8l4-4 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+              <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
+            </svg>
+          </div>
+          <p class="dropTitle">Drag &amp; drop an image</p>
+          <p class="dropHint">or click to browse · JPG, PNG, WebP · Max 20 MB</p>
+        </div>
+      </label>
+
+      <div class="fileRow">
+        <div class="thumb">
+          <img id="preview" alt="Preview" />
+          <div id="thumbEmpty" class="empty">No image selected</div>
+        </div>
+
+        <div class="meta">
+          <div><strong>File:</strong> <span id="name">-</span></div>
+          <div><strong>Type:</strong> <span id="type">-</span></div>
+          <div><strong>Size:</strong> <span id="size">-</span></div>
+          <div><strong>Dimensions:</strong> <span id="dim">-</span></div>
+          <div><strong>Engine:</strong> <span id="engine">Loading…</span></div>
+
+          <div class="muted">
+            Tip: screenshots or re-exports reduce reliability. For best results, use the original file.
+          </div>
+
+          <div class="actions">
+            <button id="analyze" class="primary" disabled>Analyze</button>
+            <button id="reset" disabled>Reset</button>
+          </div>
+
+          <div class="progressWrap" id="progressWrap">
+            <div class="progressBar"><div class="progressFill" id="progressFill"></div></div>
+            <div class="status" id="status"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="results" id="results">
+        <div class="resultCard">
+          <span id="badge" class="badge mid">-</span>
+
+          <div class="scoreRow">
+            <div>
+              <div class="bigNum" id="confidence">-</div>
+              <div class="scoreLabel">Confidence (1 to 99)</div>
+            </div>
+
+            <div class="meter">
+              <div class="scoreLabel">Confidence meter</div>
+              <div class="meterTrack">
+                <div id="meterFill" class="meterFill"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="splitRow">
+            <div class="miniCard">
+              <div class="miniTop">
+                <div class="miniName">AI likelihood</div>
+                <div class="miniPct" id="aiPct">-</div>
+              </div>
+              <div class="miniBar">
+                <div class="miniFill" id="aiFill" style="background:linear-gradient(90deg, rgba(239,68,68,.95), rgba(245,158,11,.85));"></div>
+              </div>
+              <div class="scoreLabel" id="aiNote"></div>
+            </div>
+
+            <div class="miniCard">
+              <div class="miniTop">
+                <div class="miniName">Human likelihood</div>
+                <div class="miniPct" id="humanPct">-</div>
+              </div>
+              <div class="miniBar">
+                <div class="miniFill" id="humanFill" style="background:linear-gradient(90deg, rgba(34,197,94,.95), rgba(34,211,238,.75));"></div>
+              </div>
+              <div class="scoreLabel" id="humanNote"></div>
+            </div>
+          </div>
+
+          <div class="signals">
+            <h3>Top signals</h3>
+            <ul id="signals"></ul>
+          </div>
+
+          <details open>
+            <summary>Technical details</summary>
+            <div class="kv" id="tech"></div>
+          </details>
+        </div>
+      </div>
+
+      <div class="disclaimer">
+        <svg class="discIcon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12 8v5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
+          <path d="M12 17.5h.01" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"></path>
+          <path d="M10.4 4.6a2 2 0 0 1 3.2 0l8 12A2 2 0 0 1 20 20H4a2 2 0 0 1-1.6-3.4l8-12Z" stroke="currentColor" stroke-width="1.6"></path>
+        </svg>
+        <div class="discText">
+          <b>Disclaimer:</b> This tool provides probabilistic assessments and <span class="strong">cannot guarantee 100% accuracy</span>.
+          Results can be less reliable for screenshots, crops, heavy compression, or stripped metadata.
+          For best accuracy, use a trained ML model (ONNX) and validate it on a real dataset.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      // ==========================
+      // CONFIG
+      // ==========================
+      const VERSION = "v1.0.0";
+      const MAX_BYTES = 20 * 1024 * 1024;
+
+      // ONNX model config (optional). If model fails to load, tool falls back to heuristics.
+      const USE_ONNX = true;
+      const MODEL_URL = "./model/ai_detector.onnx";      // put your model here
+      const MODEL_INPUT_NAME = "input";                  // update to match your ONNX graph
+      const MODEL_OUTPUT_NAME = "output";                // update to match your ONNX graph
+      const MODEL_IMAGE_SIZE = 224;                      // typical
+      const MODEL_RETURNS_LOGIT = true;                  // if output is logit, we apply sigmoid
+
+      // Decision thresholds (tune after you validate on a dataset)
+      const THRESH_AI = 0.70;
+      const THRESH_REAL = 0.30;
+
+      // ==========================
+      // DOM
+      // ==========================
+      const fileInput = document.getElementById("file");
+      const dropzone = document.getElementById("dropzone");
+
+      const preview = document.getElementById("preview");
+      const thumbEmpty = document.getElementById("thumbEmpty");
+
+      const nameEl = document.getElementById("name");
+      const typeEl = document.getElementById("type");
+      const sizeEl = document.getElementById("size");
+      const dimEl  = document.getElementById("dim");
+      const engineEl = document.getElementById("engine");
+
+      const analyzeBtn = document.getElementById("analyze");
+      const resetBtn   = document.getElementById("reset");
+
+      const progressWrap = document.getElementById("progressWrap");
+      const progressFill = document.getElementById("progressFill");
+      const statusEl     = document.getElementById("status");
+
+      const results = document.getElementById("results");
+      const badgeEl = document.getElementById("badge");
+      const confEl  = document.getElementById("confidence");
+      const meterEl = document.getElementById("meterFill");
+
+      const aiPctEl = document.getElementById("aiPct");
+      const humanPctEl = document.getElementById("humanPct");
+      const aiFillEl = document.getElementById("aiFill");
+      const humanFillEl = document.getElementById("humanFill");
+      const aiNoteEl = document.getElementById("aiNote");
+      const humanNoteEl = document.getElementById("humanNote");
+
+      const signalsEl = document.getElementById("signals");
+      const techEl  = document.getElementById("tech");
+
+      // ==========================
+      // STATE
+      // ==========================
+      let currentFile = null;
+      let bitmap = null;
+      let objectUrl = null;
+
+      let ortSession = null;
+      let engineMode = "Heuristics (fallback)";
+
+      // ==========================
+      // HELPERS
+      // ==========================
+      function bytesToHuman(n){
+        const u = ["B","KB","MB","GB"];
+        let i=0, x=n;
+        while (x >= 1024 && i < u.length-1){ x /= 1024; i++; }
+        return `${x.toFixed(i ? 2 : 0)} ${u[i]}`;
+      }
+
+      function setProgress(p, text){
+        progressWrap.style.display = "block";
+        progressFill.style.width = `${Math.max(0, Math.min(100, p))}%`;
+        statusEl.textContent = text || "";
+      }
+      function clearProgress(){
+        progressWrap.style.display = "none";
+        progressFill.style.width = "0%";
+        statusEl.textContent = "";
+      }
+
+      function clamp(x,a,b){ return Math.max(a, Math.min(b,x)); }
+      function sigmoid(z){ return 1/(1+Math.exp(-z)); }
+
+      function makeCanvas(w,h){
+        const c = document.createElement("canvas");
+        c.width = w; c.height = h;
+        return c;
+      }
+
+      function downscaleToMax(imgBitmap, maxSide=512){
+        const w = imgBitmap.width, h = imgBitmap.height;
+        const scale = Math.min(1, maxSide / Math.max(w,h));
+        const nw = Math.max(1, Math.round(w*scale));
+        const nh = Math.max(1, Math.round(h*scale));
+        const c = makeCanvas(nw, nh);
+        const ctx = c.getContext("2d", { willReadFrequently:true });
+        ctx.drawImage(imgBitmap, 0, 0, nw, nh);
+        return { canvas:c, ctx, w:nw, h:nh, scale };
+      }
+
+      function resetAll(){
+        currentFile = null;
+        bitmap = null;
+
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        objectUrl = null;
+
+        preview.src = "";
+        preview.style.display = "none";
+        thumbEmpty.style.display = "block";
+
+        nameEl.textContent = "-";
+        typeEl.textContent = "-";
+        sizeEl.textContent = "-";
+        dimEl.textContent  = "-";
+
+        analyzeBtn.disabled = true;
+        resetBtn.disabled = true;
+
+        clearProgress();
+
+        results.style.display = "none";
+        badgeEl.className = "badge mid";
+        badgeEl.textContent = "-";
+
+        confEl.textContent = "-";
+        meterEl.style.width = "0%";
+        meterEl.style.background = "transparent";
+
+        aiPctEl.textContent = "-";
+        humanPctEl.textContent = "-";
+        aiFillEl.style.width = "0%";
+        humanFillEl.style.width = "0%";
+        aiNoteEl.textContent = "";
+        humanNoteEl.textContent = "";
+
+        signalsEl.innerHTML = "";
+        techEl.innerHTML = "";
+      }
+
+      function mimeOk(file){
+        return ["image/jpeg","image/png","image/webp"].includes(file.type);
+      }
+
+      async function loadFile(file){
+        if (!file) return;
+        if (file.size > MAX_BYTES){
+          alert("File exceeds 20 MB. Please upload a smaller image.");
+          return;
+        }
+        if (!mimeOk(file)){
+          alert("Unsupported file type. Please upload JPG, PNG, or WebP.");
+          return;
+        }
+
+        // Keep engine label as-is
+        results.style.display = "none";
+        clearProgress();
+
+        currentFile = file;
+
+        nameEl.textContent = file.name || "(unnamed)";
+        typeEl.textContent = file.type || "unknown";
+        sizeEl.textContent = bytesToHuman(file.size);
+
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        objectUrl = URL.createObjectURL(file);
+
+        preview.src = objectUrl;
+        preview.onload = () => {
+          preview.style.display = "block";
+          thumbEmpty.style.display = "none";
+        };
+
+        try{
+          bitmap = await createImageBitmap(file);
+          dimEl.textContent = `${bitmap.width} × ${bitmap.height}`;
+          analyzeBtn.disabled = false;
+          resetBtn.disabled = false;
+        }catch(e){
+          console.error(e);
+          alert("We could not decode this image. Try re-exporting it or using a different file.");
+          resetAll();
+        }
+      }
+
+      function setVerdictUI({ pAI, engine, verdict, confidence, meterKind, signals, techItems }){
+        const pHuman = 1 - pAI;
+
+        // badge style
+        const isAI = verdict === "AI-generated";
+        const isReal = verdict === "Likely real";
+        badgeEl.className = "badge " + (isAI ? "ai" : isReal ? "real" : "mid");
+        badgeEl.textContent = verdict;
+
+        // confidence
+        confEl.textContent = String(confidence);
+        meterEl.style.width = `${confidence}%`;
+        meterEl.style.background =
+          meterKind === "ai"
+            ? "linear-gradient(90deg, rgba(239,68,68,.95), rgba(245,158,11,.85))"
+            : meterKind === "real"
+              ? "linear-gradient(90deg, rgba(34,197,94,.95), rgba(34,211,238,.75))"
+              : "linear-gradient(90deg, rgba(245,158,11,.9), rgba(34,211,238,.7))";
+
+        // AI/Human percentages
+        const aiPct = Math.round(pAI * 100);
+        const humanPct = 100 - aiPct;
+
+        aiPctEl.textContent = `${aiPct}%`;
+        humanPctEl.textContent = `${humanPct}%`;
+
+        aiFillEl.style.width = `${aiPct}%`;
+        humanFillEl.style.width = `${humanPct}%`;
+
+        aiNoteEl.textContent = `Engine: ${engine}`;
+        humanNoteEl.textContent = `Engine: ${engine}`;
+
+        // signals
+        signalsEl.innerHTML = "";
+        (signals || []).slice(0, 6).forEach(t => {
+          const li = document.createElement("li");
+          li.textContent = t;
+          signalsEl.appendChild(li);
+        });
+
+        // technical details
+        techEl.innerHTML = "";
+        (techItems || []).forEach(([k,v]) => {
+          const dk = document.createElement("div");
+          dk.textContent = k;
+          const dv = document.createElement("div");
+          dv.textContent = v;
+          techEl.appendChild(dk);
+          techEl.appendChild(dv);
+        });
+
+        results.style.display = "block";
+      }
+
+      function verdictFromPAI(pAI){
+        if (pAI >= THRESH_AI) return "AI-generated";
+        if (pAI <= THRESH_REAL) return "Likely real";
+        return (pAI >= 0.5) ? "Inconclusive (leans AI)" : "Inconclusive (leans real)";
+      }
+
+      function confidenceFromPAI(pAI){
+        // UI-friendly confidence proxy: distance from 0.5, cap 99, never 100
+        return Math.min(99, Math.max(1, Math.round((Math.abs(pAI - 0.5) * 2) * 99)));
+      }
+
+      // ==========================
+      // HEURISTICS (fallback)
+      // ==========================
+      function computeEntropyGray(gray){
+        const hist = new Uint32Array(256);
+        const n = gray.length;
+        for (let i=0;i<n;i++) hist[gray[i] | 0]++;
+        let H=0;
+        for (let i=0;i<256;i++){
+          const c = hist[i];
+          if (!c) continue;
+          const p = c/n;
+          H -= p * Math.log2(p);
+        }
+        return H;
+      }
+
+      function sobelEdgeStats(gray, w, h){
+        let sumMag=0, count=0, strong=0;
+        const thr = 35;
+        for (let y=1;y<h-1;y++){
+          for (let x=1;x<w-1;x++){
+            const i = y*w + x;
+            const a00 = gray[i-w-1], a01=gray[i-w], a02=gray[i-w+1];
+            const a10 = gray[i-1],   a12=gray[i+1];
+            const a20 = gray[i+w-1], a21=gray[i+w], a22=gray[i+w+1];
+
+            const gx = (-1*a00) + (1*a02) + (-2*a10) + (2*a12) + (-1*a20) + (1*a22);
+            const gy = (-1*a00) + (-2*a01) + (-1*a02) + (1*a20) + (2*a21) + (1*a22);
+            const mag = Math.sqrt(gx*gx + gy*gy);
+            sumMag += mag; count++;
+            if (mag > thr) strong++;
+          }
+        }
+        return { avgMag: sumMag / Math.max(1,count), edgeDensity: strong / Math.max(1,count) };
+      }
+
+      function laplacianNoise(gray, w, h){
+        let sumAbs=0, count=0;
+        for (let y=1;y<h-1;y++){
+          for (let x=1;x<w-1;x++){
+            const i = y*w + x;
+            const center = gray[i];
+            const lap = (gray[i-1] + gray[i+1] + gray[i-w] + gray[i+w]) - 4*center;
+            sumAbs += Math.abs(lap);
+            count++;
+          }
+        }
+        return sumAbs / Math.max(1,count);
+      }
+
+      // Minimal FFT radix-2
+      function fftRadix2(re, im){
+        const n = re.length;
+        let j=0;
+        for (let i=1;i<n;i++){
+          let bit = n>>1;
+          for (; j & bit; bit >>= 1) j ^= bit;
+          j ^= bit;
+          if (i<j){
+            [re[i], re[j]] = [re[j], re[i]];
+            [im[i], im[j]] = [im[j], im[i]];
+          }
+        }
+        for (let len=2; len<=n; len<<=1){
+          const ang = -2*Math.PI/len;
+          const wlenRe = Math.cos(ang);
+          const wlenIm = Math.sin(ang);
+          for (let i=0; i<n; i+=len){
+            let wRe=1, wIm=0;
+            for (let k=0; k<len/2; k++){
+              const uRe = re[i+k], uIm = im[i+k];
+              const vRe = re[i+k+len/2]*wRe - im[i+k+len/2]*wIm;
+              const vIm = re[i+k+len/2]*wIm + im[i+k+len/2]*wRe;
+              re[i+k] = uRe + vRe;
+              im[i+k] = uIm + vIm;
+              re[i+k+len/2] = uRe - vRe;
+              im[i+k+len/2] = uIm - vIm;
+
+              const nextWRe = wRe*wlenRe - wIm*wlenIm;
+              const nextWIm = wRe*wlenIm + wIm*wlenRe;
+              wRe = nextWRe; wIm = nextWIm;
+            }
+          }
+        }
+      }
+
+      function frequencyFeatures(grayF32, w, h){
+        const N = 256;
+        const rows = [];
+        const cols = [];
+        const stepY = Math.max(1, Math.floor(h / 7));
+        const stepX = Math.max(1, Math.floor(w / 7));
+        for (let y=stepY; y<h && rows.length<6; y+=stepY) rows.push(y);
+        for (let x=stepX; x<w && cols.length<6; x+=stepX) cols.push(x);
+
+        function sampleRow(y){
+          const re = new Float32Array(N);
+          const im = new Float32Array(N);
+          for (let i=0;i<N;i++){
+            const x = Math.floor(i*(w-1)/(N-1));
+            re[i] = grayF32[y*w + x];
+          }
+          fftRadix2(re, im);
+          return { re, im };
+        }
+        function sampleCol(x){
+          const re = new Float32Array(N);
+          const im = new Float32Array(N);
+          for (let i=0;i<N;i++){
+            const y = Math.floor(i*(h-1)/(N-1));
+            re[i] = grayF32[y*w + x];
+          }
+          fftRadix2(re, im);
+          return { re, im };
+        }
+
+        let totalEnergy=0, hiEnergy=0, peakiness=0, samples=0;
+
+        function accum(spec){
+          const re = spec.re, im = spec.im;
+          const half = N/2;
+          let e=0, hi=0, maxP=0, sumP=0;
+          for (let k=1;k<half;k++){
+            const p = re[k]*re[k] + im[k]*im[k];
+            e += p;
+            sumP += p;
+            if (p>maxP) maxP=p;
+            if (k > half*0.35) hi += p;
+          }
+          totalEnergy += e;
+          hiEnergy += hi;
+          const meanP = sumP / Math.max(1,half-1);
+          peakiness += (meanP>0 ? (maxP/meanP) : 0);
+          samples++;
+        }
+
+        rows.forEach(y => accum(sampleRow(y)));
+        cols.forEach(x => accum(sampleCol(x)));
+
+        return {
+          hiRatio: hiEnergy / Math.max(1e-9, totalEnergy),
+          peak: peakiness / Math.max(1, samples)
+        };
+      }
+
+      function resamplingHint(grayF32, w, h){
+        const proj = new Float32Array(w);
+        for (let x=0;x<w;x++){
+          let s=0;
+          for (let y=0;y<h;y++) s += grayF32[y*w + x];
+          proj[x] = s/h;
+        }
+        let mean=0;
+        for (let x=0;x<w;x++) mean += proj[x];
+        mean /= w;
+        for (let x=0;x<w;x++) proj[x] -= mean;
+
+        let denom=0;
+        for (let x=0;x<w;x++) denom += proj[x]*proj[x];
+        denom = Math.sqrt(Math.max(1e-9, denom));
+
+        let best=0, bestLag=0;
+        const maxLag = Math.min(32, w-2);
+        for (let lag=2; lag<=maxLag; lag++){
+          let num=0;
+          for (let x=0; x<w-lag; x++) num += proj[x]*proj[x+lag];
+          const corr = num / (denom*denom);
+          if (corr > best){ best = corr; bestLag = lag; }
+        }
+        return { bestCorr: best, bestLag };
+      }
+
+      function rgbClippingFraction(rgba){
+        // Fraction of pixels that have channel clipping at either end
+        const n = rgba.length / 4;
+        let clipped = 0;
+        for (let i=0;i<rgba.length;i+=4){
+          const r = rgba[i], g = rgba[i+1], b = rgba[i+2];
+          const low = (r <= 1) || (g <= 1) || (b <= 1);
+          const high = (r >= 254) || (g >= 254) || (b >= 254);
+          if (low || high) clipped++;
+        }
+        return clipped / Math.max(1, n);
+      }
+
+      function scoreHeuristics(feat){
+        // IMPORTANT: This is still a heuristic. Treat as fallback only.
+        const hf   = clamp((feat.hiRatio - 0.18) / 0.22, 0, 1);
+        const peak = clamp((feat.peak - 10) / 20, 0, 1);
+        const ent  = clamp((feat.entropy - 6.6) / 1.0, 0, 1);
+        const clip = clamp((feat.clipFrac - 0.01) / 0.05, 0, 1);
+        const noise= clamp((feat.lapNoise - 10) / 25, 0, 1);
+        const edge = clamp((feat.edgeDensity - 0.07) / 0.18, 0, 1);
+        const rs   = clamp((feat.resampleCorr - 0.02) / 0.10, 0, 1);
+
+        const z =
+          (0.55*hf) +
+          (0.35*peak) +
+          (0.30*ent) +
+          (0.25*clip) +
+          (0.30*edge) +
+          (0.25*noise) +
+          (0.20*rs) -
+          0.55;
+
+        // map to pseudo-prob
+        const p = clamp(sigmoid(2.2*z), 0.01, 0.99);
+        return { p, components:{ hf, peak, ent, clip, noise, edge, rs } };
+      }
+
+      function makeExplanations(feat, comps){
+        const map = [
+          ["hf", "Elevated high-frequency energy can indicate synthetic texture or heavy sharpening"],
+          ["peak", "Spectral peakiness can suggest periodic patterns or tiling artifacts"],
+          ["ent", "High texture entropy across the image"],
+          ["clip", "Clipping detected in RGB channels, can happen after heavy editing or processing"],
+          ["edge", "High density of strong edges can occur in synthetic or oversharpened images"],
+          ["noise", "Noise residual roughness is atypical for natural camera noise"],
+          ["rs", `Resampling hint detected (periodic correlation at lag about ${feat.resampleLag})`]
+        ];
+        const ranked = Object.entries(comps).sort((a,b)=>b[1]-a[1]).slice(0,5);
+        const out = [];
+        for (const [k,v] of ranked){
+          const found = map.find(x => x[0] === k);
+          if (found && v > 0.25) out.push(found[1]);
+        }
+        if (feat.scale < 1) out.push("Analysis used a downscaled copy; fine artifacts may be reduced.");
+        if (feat.resampleCorr > 0.07) out.push("Resizing or re-exporting likely; this can affect reliability.");
+        if (!out.length){
+          out.push("Signals are mixed or weak; image may be heavily edited, resized, or recompressed.");
+        }
+        return out.slice(0,6);
+      }
+
+      // ==========================
+      // ONNX (optional)
+      // ==========================
+      async function loadModelIfPossible(){
+        if (!USE_ONNX || typeof ort === "undefined") {
+          engineMode = "Heuristics (fallback)";
+          engineEl.textContent = engineMode;
+          return;
+        }
+        try{
+          engineEl.textContent = "Loading ONNX model…";
+          ortSession = await ort.InferenceSession.create(MODEL_URL, {
+            executionProviders: ["wasm"],
+            graphOptimizationLevel: "all"
+          });
+          engineMode = "ONNX model";
+          engineEl.textContent = `${engineMode} loaded`;
+        }catch(err){
+          console.warn("ONNX model load failed, using heuristics:", err);
+          ortSession = null;
+          engineMode = "Heuristics (fallback)";
+          engineEl.textContent = `${engineMode} (model not found)`;
+        }
+      }
+
+      function imageToTensor(canvas, size=224){
+        const c = document.createElement("canvas");
+        c.width = size; c.height = size;
+        const ctx = c.getContext("2d", { willReadFrequently:true });
+        ctx.drawImage(canvas, 0, 0, size, size);
+
+        const { data } = ctx.getImageData(0,0,size,size);
+
+        // NCHW float32
+        const floatData = new Float32Array(1 * 3 * size * size);
+
+        // Common ImageNet normalization. Must match your training.
+        const mean = [0.485, 0.456, 0.406];
+        const std  = [0.229, 0.224, 0.225];
+
+        let px = 0;
+        for (let i=0; i<data.length; i+=4){
+          const r = data[i] / 255;
+          const g = data[i+1] / 255;
+          const b = data[i+2] / 255;
+
+          const x = px % size;
+          const y = (px / size) | 0;
+
+          const idxR = 0 * size * size + y * size + x;
+          const idxG = 1 * size * size + y * size + x;
+          const idxB = 2 * size * size + y * size + x;
+
+          floatData[idxR] = (r - mean[0]) / std[0];
+          floatData[idxG] = (g - mean[1]) / std[1];
+          floatData[idxB] = (b - mean[2]) / std[2];
+
+          px++;
+        }
+
+        return new ort.Tensor("float32", floatData, [1, 3, size, size]);
+      }
+
+      async function modelPredict(imgBitmap){
+        if (!ortSession) throw new Error("Model not available");
+        const { canvas } = downscaleToMax(imgBitmap, 1024);
+        const inputTensor = imageToTensor(canvas, MODEL_IMAGE_SIZE);
+
+        const feeds = {};
+        feeds[MODEL_INPUT_NAME] = inputTensor;
+
+        const outputMap = await ortSession.run(feeds);
+
+        if (!outputMap || !outputMap[MODEL_OUTPUT_NAME]) {
+          throw new Error("Output name not found. Update MODEL_OUTPUT_NAME to match your ONNX graph.");
+        }
+
+        const raw = outputMap[MODEL_OUTPUT_NAME].data[0];
+
+        let pAI;
+        if (MODEL_RETURNS_LOGIT) {
+          pAI = sigmoid(raw);
+        } else {
+          // If your model already returns probability, use directly
+          pAI = clamp(raw, 0.001, 0.999);
+        }
+        return pAI;
+      }
+
+      // ==========================
+      // MAIN ANALYZE
+      // ==========================
+      async function analyze(){
+        if (!currentFile || !bitmap) return;
+
+        results.style.display = "none";
+        signalsEl.innerHTML = "";
+        techEl.innerHTML = "";
+
+        setProgress(10, "Validating file");
+
+        // Try ONNX first if available
+        if (ortSession){
+          try{
+            setProgress(35, "Running ML model (ONNX)");
+            const pAI = await modelPredict(bitmap);
+
+            setProgress(90, "Scoring and preparing report");
+
+            const verdict = verdictFromPAI(pAI);
+            const confidence = confidenceFromPAI(pAI);
+
+            // Signals for model mode (keep it simple)
+            const signals = [
+              "ML model inference completed locally (ONNX).",
+              "For best accuracy, validate and calibrate thresholds on a labeled dataset."
+            ];
+
+            const meterKind = (pAI >= THRESH_AI) ? "ai" : (pAI <= THRESH_REAL) ? "real" : "mid";
+
+            const techItems = [
+              ["Tool version", VERSION],
+              ["Engine", engineMode],
+              ["Model URL", MODEL_URL],
+              ["Input summary", `${currentFile.type}, ${bytesToHuman(currentFile.size)}, ${bitmap.width}×${bitmap.height}`],
+              ["Model input size", `${MODEL_IMAGE_SIZE}×${MODEL_IMAGE_SIZE}`],
+              ["AI probability (pAI)", pAI.toFixed(3)],
+              ["Thresholds", `AI ≥ ${THRESH_AI.toFixed(2)}, Real ≤ ${THRESH_REAL.toFixed(2)}`]
+            ];
+
+            clearProgress();
+            setVerdictUI({ pAI, engine: engineMode, verdict, confidence, meterKind, signals, techItems });
+            return;
+          }catch(err){
+            console.warn("Model inference failed, using heuristics:", err);
+            // fall through to heuristics
+          }
+        }
+
+        // Heuristics fallback
+        setProgress(30, "Extracting signals (heuristics)");
+        const { ctx, w, h, scale } = downscaleToMax(bitmap, 512);
+        const imgData = ctx.getImageData(0,0,w,h);
+        const rgba = imgData.data;
+
+        // grayscale
+        const gray = new Uint8Array(w*h);
+        for (let i=0,p=0;i<rgba.length;i+=4,p++){
+          gray[p] = (0.299*rgba[i] + 0.587*rgba[i+1] + 0.114*rgba[i+2]) | 0;
+        }
+
+        const entropy = computeEntropyGray(gray);
+        const edges = sobelEdgeStats(gray, w, h);
+        const lapNoise = laplacianNoise(gray, w, h);
+        const clipFrac = rgbClippingFraction(rgba);
+
+        setProgress(55, "Computing frequency features");
+        const grayF32 = Float32Array.from(gray);
+        const freq = frequencyFeatures(grayF32, w, h);
+
+        setProgress(75, "Checking resampling hints");
+        const rs = resamplingHint(grayF32, w, h);
+
+        setProgress(90, "Scoring and preparing report");
+        const feat = {
+          entropy,
+          clipFrac,
+          edgeDensity: edges.edgeDensity,
+          lapNoise,
+          hiRatio: freq.hiRatio,
+          peak: freq.peak,
+          resampleCorr: rs.bestCorr,
+          resampleLag: rs.bestLag,
+          scale
+        };
+
+        const { p, components } = scoreHeuristics(feat);
+
+        // Map heuristic pseudo-prob to pAI
+        // Note: This is still not a true calibrated probability.
+        const pAI = p;
+
+        const verdict = verdictFromPAI(pAI);
+        const confidence = confidenceFromPAI(pAI);
+
+        const meterKind = (pAI >= THRESH_AI) ? "ai" : (pAI <= THRESH_REAL) ? "real" : "mid";
+        const signals = makeExplanations(feat, components);
+
+        const techItems = [
+          ["Tool version", VERSION],
+          ["Engine", "Heuristics (fallback)"],
+          ["Heuristic pAI", pAI.toFixed(3)],
+          ["Thresholds", `AI ≥ ${THRESH_AI.toFixed(2)}, Real ≤ ${THRESH_REAL.toFixed(2)}`],
+          ["Input summary", `${currentFile.type}, ${bytesToHuman(currentFile.size)}, ${bitmap.width}×${bitmap.height}`],
+          ["Working resolution", `${w}×${h} (scale ${scale.toFixed(3)})`],
+          ["Entropy (0 to 8)", feat.entropy.toFixed(3)],
+          ["RGB clipping fraction", feat.clipFrac.toFixed(4)],
+          ["Edge density", feat.edgeDensity.toFixed(4)],
+          ["Laplacian roughness", feat.lapNoise.toFixed(2)],
+          ["High-frequency ratio", feat.hiRatio.toFixed(3)],
+          ["Spectral peakiness", feat.peak.toFixed(2)],
+          ["Resample correlation", `${feat.resampleCorr.toFixed(3)} (lag ${feat.resampleLag || "-"})`],
+          ["Metadata handling", "Metadata is not required for scoring; missing metadata is treated as neutral"]
+        ];
+
+        clearProgress();
+        setVerdictUI({
+          pAI,
+          engine: "Heuristics (fallback)",
+          verdict,
+          confidence,
+          meterKind,
+          signals,
+          techItems
+        });
+      }
+
+      // ==========================
+      // EVENTS (single, clean wiring)
+      // ==========================
+      fileInput.addEventListener("change", async (e) => {
+        const f = e.target.files && e.target.files[0];
+        e.target.value = "";
+        if (!f) return;
+        await loadFile(f);
+      });
+
+      resetBtn.addEventListener("click", () => {
+        resetAll();
+      });
+
+      analyzeBtn.addEventListener("click", async () => {
+        try{ await analyze(); }
+        catch(e){
+          console.error(e);
+          clearProgress();
+          alert("Analysis failed unexpectedly. Try another image.");
+        }
+      });
+
+      ["dragenter","dragover"].forEach(evt => {
+        dropzone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          dropzone.classList.add("dragover");
+        });
+      });
+      ["dragleave","drop"].forEach(evt => {
+        dropzone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          dropzone.classList.remove("dragover");
+        });
+      });
+      dropzone.addEventListener("drop", async (e) => {
+        const f = e.dataTransfer.files && e.dataTransfer.files[0];
+        await loadFile(f);
+      });
+
+      dropzone.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") fileInput.click();
+      });
+
+      // ==========================
+      // INIT
+      // ==========================
+      resetAll();
+      loadModelIfPossible();
+      engineEl.textContent = engineMode;
+    })();
+  </script>
+</body>
+</html>
